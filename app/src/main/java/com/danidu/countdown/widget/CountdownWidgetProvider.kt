@@ -53,19 +53,38 @@ class CountdownWidgetProvider : AppWidgetProvider() {
             widgetIds(context).forEach { update(context, mgr, it) }
         }
 
+        /**
+         * Which countdown this widget shows. If the widget has none yet (e.g. it was added
+         * before any countdown existed, or the launcher skipped the picker), use the one just
+         * chosen in the app, otherwise the soonest upcoming one, and remember it.
+         */
+        private fun resolveItem(context: Context, widgetId: Int): CountdownItem? {
+            val items = Store.load(context)
+            if (items.isEmpty()) return null
+            val mappedId = Store.getWidget(context, widgetId)
+            items.firstOrNull { it.id == mappedId }?.let { return it }
+
+            val pending = Store.takePending(context)
+            val now = System.currentTimeMillis()
+            val chosen = items.firstOrNull { it.id == pending }
+                ?: items.filter { it.targetMillis > now }.minByOrNull { it.targetMillis }
+                ?: items.maxByOrNull { it.id }!!
+            Store.setWidget(context, widgetId, chosen.id)
+            return chosen
+        }
+
         fun update(context: Context, mgr: AppWidgetManager, widgetId: Int) {
-            val itemId = Store.getWidget(context, widgetId)
-            val item: CountdownItem? = Store.load(context).firstOrNull { it.id == itemId }
+            val item: CountdownItem? = resolveItem(context, widgetId)
             val views = RemoteViews(context.packageName, R.layout.widget_countdown)
 
             if (item == null) {
-                views.setTextViewText(R.id.widget_title, "Open app to choose a countdown")
+                views.setTextViewText(R.id.widget_title, "Open app and add a countdown")
                 views.setTextViewText(R.id.w_days, "0")
                 views.setTextViewText(R.id.w_hours, "00")
                 views.setTextViewText(R.id.w_minutes, "00")
             } else {
                 val r = remainingOf(item.targetMillis)
-                views.setTextViewText(R.id.widget_title, if (r.done) item.title + " · done" else item.title)
+                views.setTextViewText(R.id.widget_title, if (r.done) item.title + " \u00b7 done" else item.title)
                 views.setTextViewText(R.id.w_days, r.days.toString())
                 views.setTextViewText(R.id.w_hours, r.hours.toString().padStart(2, '0'))
                 views.setTextViewText(R.id.w_minutes, r.minutes.toString().padStart(2, '0'))
