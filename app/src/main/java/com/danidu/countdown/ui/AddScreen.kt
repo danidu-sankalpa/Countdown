@@ -29,10 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,46 +60,56 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.danidu.countdown.CountdownItem
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Month
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val SummaryFormat: DateTimeFormatter
-    get() = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy 'at' HH:mm", Locale.getDefault())
+    get() = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy 'at' h:mm a", Locale.getDefault())
 private val MonthFormat: DateTimeFormatter
     get() = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
 
 private fun monthSpec(): AnimatedContentTransitionScope<YearMonth>.() -> ContentTransform = {
     val dir = if (targetState > initialState) 1 else -1
-    (slideInHorizontally(tween(320)) { it * dir / 4 } + fadeIn(tween(320))) togetherWith
-        (slideOutHorizontally(tween(320)) { -it * dir / 4 } + fadeOut(tween(200)))
+    (slideInHorizontally(tween(300)) { it * dir / 4 } + fadeIn(tween(300))) togetherWith
+        (slideOutHorizontally(tween(300)) { -it * dir / 4 } + fadeOut(tween(180)))
 }
 
 @Composable
-fun AddScreen(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
+fun AddScreen(initial: CountdownItem?, onClose: () -> Unit, onSave: (String, Long) -> Unit) {
     BackHandler(onBack = onClose)
 
     val today = remember { LocalDate.now() }
-    val (startDate, startSlot) = remember {
-        val n = LocalDateTime.now()
-        val nextTotal = ((n.hour * 60 + n.minute) / 15 + 1) * 15
-        if (nextTotal >= 24 * 60) {
-            Pair(LocalDate.now().plusDays(1), 36) // tomorrow 09:00
+    val start = remember {
+        if (initial != null) {
+            Instant.ofEpochMilli(initial.targetMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
         } else {
-            Pair(LocalDate.now(), nextTotal / 15)
+            val n = LocalDateTime.now()
+            val nextTotal = ((n.hour * 60 + n.minute) / 15 + 1) * 15
+            if (nextTotal >= 24 * 60) {
+                LocalDateTime.of(LocalDate.now().plusDays(1), LocalTime.of(9, 0))
+            } else {
+                LocalDateTime.of(LocalDate.now(), LocalTime.of(nextTotal / 60, nextTotal % 60))
+            }
         }
     }
 
-    var title by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(startDate) }
-    var slot by remember { mutableIntStateOf(startSlot) }
-    var month by remember { mutableStateOf(YearMonth.from(startDate)) }
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var date by remember { mutableStateOf(start.toLocalDate()) }
+    var month by remember { mutableStateOf(YearMonth.from(start.toLocalDate())) }
+    var hour12 by remember { mutableIntStateOf(((start.hour + 11) % 12) + 1) }
+    var minute by remember { mutableIntStateOf(start.minute) }
+    var pm by remember { mutableStateOf(start.hour >= 12) }
 
-    val target = LocalDateTime.of(date, LocalTime.of(slot / 4, (slot % 4) * 15))
+    val hour24 = (hour12 % 12) + (if (pm) 12 else 0)
+    val target = LocalDateTime.of(date, LocalTime.of(hour24, minute))
     val valid = target.isAfter(LocalDateTime.now())
 
     Column(Modifier.fillMaxSize().background(Bg)) {
@@ -111,7 +120,12 @@ fun AddScreen(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
             IconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
             }
-            Text("New countdown", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (initial == null) "New countdown" else "Edit countdown",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
 
         Column(
@@ -150,9 +164,12 @@ fun AddScreen(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
             )
 
             TimeCard(
-                date = date,
-                selectedSlot = slot,
-                onSelect = { slot = it },
+                startHour12 = ((start.hour + 11) % 12) + 1,
+                startMinute = start.minute,
+                startPm = start.hour >= 12,
+                onHour = { hour12 = it },
+                onMinute = { minute = it },
+                onPm = { pm = it },
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -171,7 +188,7 @@ fun AddScreen(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             PillButton(
-                text = "Start",
+                text = if (initial == null) "Start" else "Save",
                 enabled = valid,
                 filled = true,
                 onClick = {
@@ -183,6 +200,8 @@ fun AddScreen(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------- calendar
+
 @Composable
 private fun CalendarCard(
     month: YearMonth,
@@ -191,7 +210,9 @@ private fun CalendarCard(
     onMonthChange: (YearMonth) -> Unit,
     onSelect: (LocalDate) -> Unit,
 ) {
+    var picking by remember { mutableStateOf(false) }
     val canGoBack = month > YearMonth.from(today)
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -200,45 +221,143 @@ private fun CalendarCard(
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                NavArrow("‹", enabled = canGoBack) { onMonthChange(month.minusMonths(1)) }
-                AnimatedContent(
-                    targetState = month,
-                    modifier = Modifier.weight(1f),
-                    transitionSpec = monthSpec(),
-                    label = "monthTitle",
-                ) { m ->
-                    Text(
-                        m.format(MonthFormat),
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                NavArrow("\u2039", enabled = canGoBack && !picking) { onMonthChange(month.minusMonths(1)) }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Row(
+                        Modifier
+                            .bounceClick { picking = !picking }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AnimatedContent(
+                            targetState = month,
+                            transitionSpec = monthSpec(),
+                            label = "monthTitle",
+                        ) { m ->
+                            Text(
+                                m.format(MonthFormat),
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (picking) "\u25B4" else "\u25BE", color = Muted, fontSize = 14.sp)
+                    }
                 }
-                NavArrow("›", enabled = true) { onMonthChange(month.plusMonths(1)) }
+                NavArrow("\u203A", enabled = !picking) { onMonthChange(month.plusMonths(1)) }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth()) {
-                listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach {
-                    Text(
-                        it,
-                        color = Muted,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+
             AnimatedContent(
-                targetState = month,
-                transitionSpec = monthSpec(),
-                label = "monthGrid",
-            ) { m ->
-                MonthGrid(m, today, selected, onSelect)
+                targetState = picking,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
+                label = "calMode",
+            ) { isPicking ->
+                if (isPicking) {
+                    YearMonthPicker(
+                        month = month,
+                        today = today,
+                        onPick = {
+                            onMonthChange(it)
+                            picking = false
+                        },
+                    )
+                } else {
+                    Column {
+                        Row(Modifier.fillMaxWidth()) {
+                            listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat").forEach {
+                                Text(
+                                    it,
+                                    color = Muted,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        AnimatedContent(
+                            targetState = month,
+                            transitionSpec = monthSpec(),
+                            label = "monthGrid",
+                        ) { m ->
+                            MonthGrid(m, today, selected, onSelect)
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/** Pick a year (scrollable chips) and then a month. */
+@Composable
+private fun YearMonthPicker(month: YearMonth, today: LocalDate, onPick: (YearMonth) -> Unit) {
+    var year by remember { mutableIntStateOf(month.year) }
+    val firstYear = today.year
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (month.year - firstYear - 1).coerceAtLeast(0),
+    )
+    val currentMonth = YearMonth.from(today)
+
+    Column {
+        Text("Year", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(60) { i ->
+                val y = firstYear + i
+                PickChip(text = y.toString(), selected = y == year, enabled = true) { year = y }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Month", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(4) { r ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(3) { c ->
+                        val m = r * 3 + c + 1
+                        val ym = YearMonth.of(year, m)
+                        Box(Modifier.weight(1f)) {
+                            PickChip(
+                                text = Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()),
+                                selected = ym == month,
+                                enabled = !ym.isBefore(currentMonth),
+                                fill = true,
+                            ) { onPick(ym) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickChip(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    fill: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val bg by animateColorAsState(if (selected) Accent else Bg, tween(200), label = "chipBg")
+    val fg by animateColorAsState(
+        if (selected) OnAccent else if (enabled) Color.White else Muted.copy(alpha = 0.4f),
+        tween(200),
+        label = "chipFg",
+    )
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier
+            .then(if (fill) Modifier.fillMaxWidth() else Modifier)
+            .then(if (enabled) Modifier.bounceClick(onClick) else Modifier)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, Stroke, shape)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -344,65 +463,70 @@ private fun DayCell(
     }
 }
 
+// ---------------------------------------------------------------- time wheels
+
 @Composable
-private fun TimeCard(date: LocalDate, selectedSlot: Int, onSelect: (Int) -> Unit) {
+private fun TimeCard(
+    startHour12: Int,
+    startMinute: Int,
+    startPm: Boolean,
+    onHour: (Int) -> Unit,
+    onMinute: (Int) -> Unit,
+    onPm: (Boolean) -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         color = CardBg,
         border = BorderStroke(1.dp, Stroke),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(vertical = 16.dp, horizontal = 12.dp)) {
             Text(
                 "Time",
-                color = Muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
-            val gridState = rememberLazyGridState(
-                initialFirstVisibleItemIndex = ((selectedSlot / 3) * 3 - 3).coerceAtLeast(0),
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                state = gridState,
-                modifier = Modifier.height(212.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(96) { i ->
-                    val t = LocalTime.of(i / 4, (i % 4) * 15)
-                    val enabled = LocalDateTime.of(date, t).isAfter(LocalDateTime.now())
-                    TimeSlot(
-                        text = "%02d:%02d".format(t.hour, t.minute),
-                        selected = i == selectedSlot,
-                        enabled = enabled,
-                        onClick = { onSelect(i) },
+            Box(Modifier.fillMaxWidth().height(220.dp)) {
+                // highlight pill behind the middle row
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF26272B)),
+                )
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    // hours 1..12 (loops)
+                    WheelPicker(
+                        count = 1200,
+                        initialIndex = 600 + (startHour12 - 1),
+                        label = { ((it % 12) + 1).toString() },
+                        onChange = { onHour((it % 12) + 1) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(":", color = Color.White, fontSize = 22.sp, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+                    // minutes 00..59 (loops) - any minute can be picked
+                    WheelPicker(
+                        count = 6000,
+                        initialIndex = 3000 + startMinute,
+                        label = { "%02d".format(it % 60) },
+                        onChange = { onMinute(it % 60) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    // am / pm
+                    WheelPicker(
+                        count = 2,
+                        initialIndex = if (startPm) 1 else 0,
+                        label = { if (it == 0) "am" else "pm" },
+                        onChange = { onPm(it == 1) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TimeSlot(text: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) Accent else Bg, tween(220), label = "slotBg")
-    val fg by animateColorAsState(
-        if (selected) OnAccent else if (enabled) Color.White else Muted.copy(alpha = 0.45f),
-        tween(220),
-        label = "slotFg",
-    )
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .then(if (enabled) Modifier.bounceClick(onClick) else Modifier)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, Stroke, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
