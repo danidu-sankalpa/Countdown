@@ -50,6 +50,7 @@ fun CountdownApp() {
     val context = LocalContext.current
     var items by remember { mutableStateOf(Store.load(context).sortedBy { it.targetMillis }) }
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CountdownItem?>(null) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
         AnimatedContent(
@@ -69,17 +70,28 @@ fun CountdownApp() {
         ) { isAdding ->
             if (isAdding) {
                 AddScreen(
+                    initial = editing,
                     onClose = { adding = false },
                     onSave = { title, millis ->
-                        Store.add(context, title, millis)
+                        val e = editing
+                        if (e != null) Store.update(context, e.id, title, millis)
+                        else Store.add(context, title, millis)
                         items = Store.load(context).sortedBy { it.targetMillis }
+                        CountdownWidgetProvider.refreshAll(context)
                         adding = false
                     },
                 )
             } else {
                 ListScreen(
                     items = items,
-                    onAdd = { adding = true },
+                    onAdd = {
+                        editing = null
+                        adding = true
+                    },
+                    onEdit = {
+                        editing = it
+                        adding = true
+                    },
                     onPin = { requestPin(context, it) },
                     onDelete = {
                         Store.remove(context, it.id)
