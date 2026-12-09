@@ -59,6 +59,7 @@ fun AppearingItem(index: Int, modifier: Modifier = Modifier, content: @Composabl
 fun ListScreen(
     items: List<CountdownItem>,
     onAdd: () -> Unit,
+    onEdit: (CountdownItem) -> Unit,
     onPin: (CountdownItem) -> Unit,
     onDelete: (CountdownItem) -> Unit,
 ) {
@@ -99,8 +100,9 @@ fun ListScreen(
                         AppearingItem(index = index, modifier = Modifier.animateItem()) {
                             CountdownCard(
                                 item = item,
-                                now = now,
+                                nowProvider = { now },
                                 onPin = { onPin(item) },
+                                onEdit = { onEdit(item) },
                                 onDelete = { onDelete(item) },
                             )
                         }
