@@ -23,22 +23,22 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Countdown-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Countdown-apk
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Publish latest release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Countdown.apk
+          cp app/build/outputs/apk/release/app-release.apk Countdown.apk
           gh release delete latest --cleanup-tag -y || true
           gh release create latest Countdown.apk \
             --title "Countdown (latest build)" \
-            --notes "Debug APK built from commit ${GITHUB_SHA::7}" \
+            --notes "APK built from commit ${GITHUB_SHA::7}" \
             --target "$GITHUB_SHA"
