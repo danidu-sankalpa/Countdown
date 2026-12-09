@@ -108,12 +108,13 @@ fun CountdownRow(r: Remaining, modifier: Modifier = Modifier) {
 @Composable
 fun CountdownCard(
     item: CountdownItem,
-    now: Long,
+    nowProvider: () -> Long,
     onPin: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val r = remainingOf(item.targetMillis, now)
+    val r = remainingOf(item.targetMillis, nowProvider())
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -136,6 +137,13 @@ fun CountdownCard(
                         color = Muted,
                         fontSize = 13.sp,
                     )
+                }
+                Box(
+                    Modifier
+                        .bounceClick(onEdit)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Text("Edit", color = Color.White, fontSize = 13.sp)
                 }
                 Box(
                     Modifier
