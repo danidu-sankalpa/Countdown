@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Countdown</string>
+    <string name="widget_description">Countdown to your event</string>
+</resources>
