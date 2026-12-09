@@ -70,6 +70,10 @@ object Store {
         return item
     }
 
+    fun update(c: Context, id: Long, title: String, targetMillis: Long) {
+        save(c, load(c).map { if (it.id == id) it.copy(title = title, targetMillis = targetMillis) else it })
+    }
+
     fun remove(c: Context, id: Long) {
         save(c, load(c).filter { it.id != id })
     }
